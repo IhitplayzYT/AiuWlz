@@ -1,6 +1,6 @@
 use Tensors::{autograd::Comp, dtype::Float, tensor::Tensor};
 use Utilities::random::Random::Rng;
-use crate::{common::{Activation, Initializer, Result, flatten, invalid, validate_activation, validate_feature_input}, layers::{basic::{BatchNorm1d, Dense, Dropout, Identity, LayerNorm, PRelu, RMSNorm, ResidualBlock, Unflatten}, cnn::{AdaptiveAvgPool1d, AdaptiveAvgPool2d, AdaptiveMaxPool1d, AdaptiveMaxPool2d, AvgPool1d, AvgPool2d, Conv1d, Conv2d, ConvTranspose1d, ConvTranspose2d, MaxPool1d, MaxPool2d, validate_conv1d_input}, rnn::{Gru, Lstm}}};
+use crate::{common::{Activation, Initializer, Result, flatten, invalid, validate_activation, validate_feature_input}, layers::{attention::{Attention, MultiHeadAttention, TransformerEncoderLayer}, basic::{BatchNorm1d, Dense, Dropout, Identity, LayerNorm, PRelu, RMSNorm, ResidualBlock, Unflatten}, cnn::{AdaptiveAvgPool1d, AdaptiveAvgPool2d, AdaptiveMaxPool1d, AdaptiveMaxPool2d, AvgPool1d, AvgPool2d, Conv1d, Conv2d, ConvTranspose1d, ConvTranspose2d, MaxPool1d, MaxPool2d, validate_conv1d_input}, rnn::{Gru, Lstm}}};
 
 /// Layer Wrapper using for NN
 #[derive(Clone,Debug)]
@@ -34,6 +34,9 @@ pub enum Layer<T: Float> {
     GlobalMaxPool2d,
     Lstm(Lstm<T>),
     Gru(Gru<T>),
+    Attention(Attention),
+    MultiHeadAttention(MultiHeadAttention<T>),
+    Transformer(TransformerEncoderLayer<T>),
 }
 
 impl<T: Float> Layer<T> {
@@ -53,6 +56,8 @@ impl<T: Float> Layer<T> {
             Self::Residual(x) => x.layers.iter().flat_map(Layer::params).collect(),
             Self::Lstm(x) => vec![x.w_ih.clone(), x.w_hh.clone(), x.b_ih.clone(), x.b_hh.clone()],
             Self::Gru(x) => vec![x.w_ih.clone(), x.w_hh.clone(), x.b_ih.clone(), x.b_hh.clone()],
+            Self::MultiHeadAttention(x) => x.params(),
+            Self::Transformer(x) => x.params(),
             _ => Vec::new(),
         }
     }
@@ -81,6 +86,9 @@ impl<T: Float> Layer<T> {
             Layer::ConvTranspose2d(x) => *cnt += x.param_count(),
             Layer::Lstm(x) => *cnt += x.param_count(),
             Layer::Gru(x) => *cnt += x.param_count(),
+            Layer::MultiHeadAttention(x) => *cnt += x.param_count(),
+            Layer::Transformer(x) => *cnt += x.param_count(),
+            Layer::Attention(x) => *cnt += x.param_count(),
             Layer::RMSNorm(x) => *cnt += x.param_count(),
         };
     }
@@ -88,6 +96,8 @@ impl<T: Float> Layer<T> {
     /// Set the params in the Layer Network
     pub fn set_params(&mut self, params: &[Tensor<T>]) -> Result<()> {
         match self {
+            Self::MultiHeadAttention(layer) => layer.set_params(params),
+            Self::Transformer(layer) => layer.set_params(params),
             Self::Dense(layer) => {
                 if params.len() != 2 { return Err(invalid("Dense layer requires weight and bias tensors")); }
                 layer.set_parameters(params)
@@ -98,6 +108,7 @@ impl<T: Float> Layer<T> {
             Self::ConvTranspose2d(layer) => layer.set_parameters(params),
             Self::Lstm(layer) => layer.set_parameters(params),
             Self::Gru(layer) => layer.set_parameters(params),
+
             Self::LayerNorm(layer) => set_wt_b(&mut layer.weight, &mut layer.bias, params),
             Self::RMSNorm(layer) => {
                 if params.len() != 1 || params[0].shape() != layer.weight.shape() { return Err(invalid("RMS norm params shape mismatch")); }
@@ -146,6 +157,8 @@ impl<T: Float> Layer<T> {
             Self::BatchNorm1d(x) => Some(x.features),
             Self::PRelu(x) => Some(x.features),
             Self::Flatten => None,
+            Self::MultiHeadAttention(x) => Some(x.embed_dim),
+            Self::Transformer(x) => Some(x.embed_dim),
             _ => input_features,
         }
     }
@@ -163,14 +176,19 @@ impl<T: Float> Layer<T> {
             Self::RMSNorm(x) => Some(x.features),
             Self::BatchNorm1d(x) => Some(x.input_size()),
             Self::PRelu(x) => Some(x.features),
-            Self::Flatten | Self::Dropout(_) | Self::Identity(_) | Self::Activation(_) | Self::MaxPool1d(_) | Self::MaxPool2d(_) | Self::AvgPool1d(_) | Self::AvgPool2d(_) | Self::AdaptiveAvgPool1d(_) | Self::AdaptiveAvgPool2d(_) | Self::AdaptiveMaxPool1d(_) | Self::AdaptiveMaxPool2d(_) | Self::GlobalAvgPool1d | Self::GlobalAvgPool2d | Self::GlobalMaxPool1d | Self::GlobalMaxPool2d | Self::Unflatten(_) => None,
-            Self::Residual(x) => x.layers.iter().find_map(Layer::input_size)
+            Self::Residual(x) => x.layers.iter().find_map(Layer::input_size),
+            Self::MultiHeadAttention(x) => Some(x.embed_dim),
+            Self::Transformer(x) => Some(x.embed_dim),
+            Self::Flatten | Self::Dropout(_) | Self::Identity(_) | Self::Activation(_) | Self::Attention(_) | Self::MaxPool1d(_) | Self::MaxPool2d(_) | Self::AvgPool1d(_) | Self::AvgPool2d(_) | Self::AdaptiveAvgPool1d(_) | Self::AdaptiveAvgPool2d(_) | Self::AdaptiveMaxPool1d(_) | Self::AdaptiveMaxPool2d(_) | Self::GlobalAvgPool1d | Self::GlobalAvgPool2d | Self::GlobalMaxPool1d | Self::GlobalMaxPool2d | Self::Unflatten(_) => None
         }
     }
 
     /// Fwd pass
     pub fn forward(&self, input: &Tensor<T>) -> Result<Tensor<T>> {
         match self {
+            Self::Attention(layer) => layer.forward(input, input, input),
+            Self::MultiHeadAttention(layer) => layer.forward(input),
+            Self::Transformer(layer) => layer.forward(input),
             Self::Dense(layer) => layer.forward(input),
             Self::Conv1d(layer) => layer.forward(input),
             Self::Conv2d(layer) => layer.forward(input),
@@ -250,12 +268,12 @@ impl<T: Float> Layer<T> {
     }
 
     /// Build the autograd graph 
-    pub(crate) fn forward_graph(&mut self,input: &Comp<T>,training: bool,rng: &mut Rng) -> Result<(Comp<T>, Vec<Comp<T>>)> {
+    pub fn forward_graph(&mut self,input: &Comp<T>,training: bool,rng: &mut Rng) -> Result<(Comp<T>, Vec<Comp<T>>)> {
         match self {
             Self::Dense(layer) => {
                 let w = Comp::leaf(layer.weights.clone());
                 let b = Comp::leaf(layer.bias.clone());
-                Ok(( apply_activation(&input.matmul(&w)?.add(&b)?, layer.activation)?, vec![w, b]))
+                Ok((apply_activation(&input.matmul(&w)?.add(&b)?, layer.activation)?, vec![w, b]))
             },
             Self::Conv1d(layer) => {
                 let x = input.data();
@@ -327,6 +345,9 @@ impl<T: Float> Layer<T> {
             },
             Self::Lstm(layer) => layer.forward_graph(input),
             Self::Gru(layer) => layer.forward_graph(input),
+            Self::Attention(_) => Ok((Attention::forward_graph(input, input, input)?, Vec::new())),
+            Self::MultiHeadAttention(layer) => layer.forward_graph(input),
+            Self::Transformer(layer) => layer.forward_graph(input, training, rng),
             Self::Dropout(layer) => {
                 if !training || layer.probability == 0.0 { return Ok((input.clone(), Vec::new())); }
                 let data = input.data();

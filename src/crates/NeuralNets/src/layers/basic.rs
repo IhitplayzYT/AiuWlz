@@ -8,8 +8,10 @@ use crate::{Activation, Initializer, Result, common::{invalid, validate_activati
 pub struct Identity;
 
 impl Identity {
+
     /// Creates a new Identity layer
     pub fn new() -> Self { Self }
+    
     /// No of trainable params in layer
     pub fn param_count(&self) -> usize { 0 }
 }
@@ -22,6 +24,7 @@ pub struct Unflatten {
 }
 
 impl Unflatten {
+
     /// Creates a new Unflatten layer
     pub fn new(dim: isize,unflattened_size: Vec<usize>) -> Result<Self> {
         if unflattened_size.is_empty() || unflattened_size.contains(&0) { return Err(invalid("Unflatten dimensions must be positive and non zero")); }

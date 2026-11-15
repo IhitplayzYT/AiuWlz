@@ -672,8 +672,11 @@ impl<T: Float> ConvTranspose1d<T> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct AdaptiveMaxPool1d { pub output_size: usize }
+pub struct AdaptiveMaxPool1d { 
+    pub output_size: usize 
+}
 pub type AdaptiveMaxPool1D = AdaptiveMaxPool1d;
+
 impl AdaptiveMaxPool1d {
 
     /// Creates a new AdaptiveMaxPool1d layer
@@ -684,8 +687,11 @@ impl AdaptiveMaxPool1d {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct AdaptiveAvgPool1d { pub output_size: usize }
+pub struct AdaptiveAvgPool1d { 
+    pub output_size: usize 
+}
 pub type AdaptiveAvgPool1D = AdaptiveAvgPool1d;
+
 impl AdaptiveAvgPool1d {
 
     /// Creates a new AdaptiveAvgPool1d layer
@@ -696,8 +702,11 @@ impl AdaptiveAvgPool1d {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct AdaptiveMaxPool2d { pub output_size: (usize, usize) }
+pub struct AdaptiveMaxPool2d {
+    pub output_size: (usize, usize) 
+}
 pub type AdaptiveMaxPool2D = AdaptiveMaxPool2d;
+
 impl AdaptiveMaxPool2d {
 
     /// Creates a new AdaptiveMaxPool2d layer
@@ -718,7 +727,6 @@ impl AdaptiveAvgPool2d {
     /// No of trainable params
     pub fn param_count(&self) -> usize { 0 }
 }
-
 
 pub fn validate_pool(kernel: (usize, usize), stride: (usize, usize)) -> Result<()> { if kernel.0 == 0 || kernel.1 == 0 || stride.0 == 0 || stride.1 == 0 {Err(invalid("Pooling kernel and stride dims must be positive"))} else {Ok(())} }
 pub fn validate_conv1d_input<T: Float>(input: &Tensor<T>, channels: usize) -> Result<()> { if input.ndim() != 3 || input.shape()[1] != channels { return Err(invalid(format!("Conv1d expected [batch, {channels}, len], got {:?}",input.shape()))); } else {Ok(())} }

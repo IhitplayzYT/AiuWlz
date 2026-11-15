@@ -1,6 +1,6 @@
 use Tensors::{autograd::Comp, dtype::Float, tensor::Tensor};
 use Utilities::{device::Device::Device, random::Random::Rng};
-use crate::{common::{Activation, EpochMetrics, FitOptions, Initializer, Loss, Result, invalid}, layer::{self, Layer}, layers::{basic::*,cnn::*,rnn::*,spec::*}, loss::{loss_comp, metrics_loss_value, one_hot}, optim::{LrScheduler, Optimizer}};
+use crate::{common::{Activation, EpochMetrics, FitOptions, Initializer, Loss, Result, invalid}, layer::Layer, layers::{attention::*,basic::*,cnn::*,rnn::*,spec::*}, loss::{loss_comp, metrics_loss_value, one_hot}, optim::{LrScheduler, Optimizer}};
 
 /// Similar to Pytorch Sequential api
 pub struct Sequential<T: Float> {
@@ -57,7 +57,9 @@ impl<T: Float> Sequential<T> {
                 Layer::Dense(d) => Some(d.input_size()),
                 Layer::Lstm(r) => Some(r.input_sz), 
                 Layer::Gru(r) => Some(r.input_sz),
-                 _ => None 
+                Layer::MultiHeadAttention(r) => Some(r.embed_dim),
+                Layer::Transformer(r) => Some(r.embed_dim),
+                _ => None 
             }})
     }
 
@@ -77,6 +79,8 @@ impl<T: Float> Sequential<T> {
                 Layer::Flatten => return None,
                 Layer::Lstm(x) => return Some(x.hidden_sz),
                 Layer::Gru(x) => return Some(x.hidden_sz),
+                Layer::MultiHeadAttention(x) => return Some(x.embed_dim),
+                Layer::Transformer(x) => return Some(x.embed_dim),
                 _ => {}
             }
         }
@@ -181,6 +185,8 @@ impl<T: Float> Sequential<T> {
                 Layer::Flatten => break,
                 Layer::Lstm(d) => {last_features = Some(d.hidden_sz);break;},
                 Layer::Gru(d) => {last_features = Some(d.hidden_sz);break;},
+                Layer::MultiHeadAttention(d) => {last_features = Some(d.embed_dim);break;},
+                Layer::Transformer(d) => {last_features = Some(d.embed_dim);break;},
                 _ => {}
             }
         }
@@ -223,6 +229,14 @@ impl<T: Float> Sequential<T> {
 
         if let (Some(last), Layer::Gru(next)) = (last_features, &layer) {
             if last != next.input_sz { return Err(invalid(format!("GRU input size {} does not match previous feature count {last}",next.input_sz))); }
+        }
+
+        if let (Some(last), Layer::MultiHeadAttention(next)) = (last_features, &layer) {
+            if last != next.embed_dim { return Err(invalid(format!("Attention embedding size {} does not match previous feature count {last}",next.embed_dim))); }
+        }
+
+        if let (Some(last), Layer::Transformer(next)) = (last_features, &layer) {
+            if last != next.embed_dim { return Err(invalid(format!("Transformer embedding size {} does not match previous feature count {last}",next.embed_dim))); }
         }
 
         self.layers.push(layer);
@@ -514,6 +528,66 @@ impl<T: Float> Sequential<T> {
 
     /// Adds a preinitialized GRU layer
     pub fn append_gru(&mut self,layer: Gru<T>) -> Result<&mut Self> { self.add_layer(Layer::Gru(layer)) }
+
+    // ------------------------------------------- Attention --------------------------------------------
+    /// Adds scaled dot-product self-attention without learned projections.
+    pub fn add_attention(&mut self) -> Result<&mut Self> { self.add_layer(Layer::Attention(Attention::new())) }
+
+
+    // ------------------------------------------- MultiHeadAttention --------------------------------------------
+    /// Adds multi-head attention with the selected initializer
+    pub fn emplace_multihead_attention(&mut self,embed_dim: usize,num_heads: usize,initializer: Initializer,rng: &mut Rng) -> Result<&mut Self> { self.add_layer(Layer::MultiHeadAttention(MultiHeadAttention::new(embed_dim,num_heads,initializer,rng,self.device)?)) }
+    /// Adds multi-head attention with the selected initializer
+    pub fn emplace_mh_attention(&mut self,embed_dim: usize,num_heads: usize,initializer: Initializer,rng: &mut Rng) -> Result<&mut Self> { self.add_layer(Layer::MultiHeadAttention(MultiHeadAttention::new(embed_dim,num_heads,initializer,rng,self.device)?)) }
+
+    /// Adds multi-head attention with default Xavier uniform initialization.
+    pub fn add_multihead_attention(&mut self,embed_dim: usize,num_heads: usize) -> Result<&mut Self> {
+        let mut rng = self.rng.clone();
+        self.emplace_multihead_attention(embed_dim,num_heads,Initializer::XavierUniform,&mut rng)
+    }
+    /// Adds multi-head attention with default Xavier uniform initialization.
+    pub fn add_mh_attention(&mut self,embed_dim: usize,num_heads: usize) -> Result<&mut Self> {
+        let mut rng = self.rng.clone();
+        self.emplace_multihead_attention(embed_dim,num_heads,Initializer::XavierUniform,&mut rng)
+    }
+
+    /// Adds a causal multi-head attention layer with default Xavier uniform initialization.
+    pub fn add_causal_multihead_attention(&mut self,embed_dim: usize,num_heads: usize) -> Result<&mut Self> {
+        let mut rng = self.rng.clone();
+        self.add_layer(Layer::MultiHeadAttention(MultiHeadAttention::new_causal(embed_dim,num_heads,Initializer::XavierUniform,&mut rng,self.device)?))
+    }
+    /// Adds a causal multi-head attention layer with default Xavier uniform initialization.
+    pub fn add_causal_mh_attention(&mut self,embed_dim: usize,num_heads: usize) -> Result<&mut Self> {
+        let mut rng = self.rng.clone();
+        self.add_layer(Layer::MultiHeadAttention(MultiHeadAttention::new_causal(embed_dim,num_heads,Initializer::XavierUniform,&mut rng,self.device)?))
+    }
+
+    /// Adds a preinitialized multi-head attention layer.
+    pub fn append_multihead_attention(&mut self,layer: MultiHeadAttention<T>) -> Result<&mut Self> { self.add_layer(Layer::MultiHeadAttention(layer)) }
+    /// Adds a preinitialized multi-head attention layer.
+    pub fn append_mh_attention(&mut self,layer: MultiHeadAttention<T>) -> Result<&mut Self> { self.add_layer(Layer::MultiHeadAttention(layer)) }
+
+    // ------------------------------------------- Transformer --------------------------------------------
+    /// Adds a transformer encoder block with default Xavier uniform initialization.
+    pub fn add_transformer_encoder(&mut self,embed_dim: usize,num_heads: usize,feedforward_dim: usize,dropout: f64) -> Result<&mut Self> {
+        let mut rng = self.rng.clone();
+        self.add_layer(Layer::Transformer(TransformerEncoderLayer::new(embed_dim,num_heads,feedforward_dim,dropout,Initializer::XavierUniform,&mut rng,self.device)?))
+    }
+    /// Adds a transformer encoder block with default Xavier uniform initialization.
+    pub fn add_transformer(&mut self,embed_dim: usize,num_heads: usize,feedforward_dim: usize,dropout: f64) -> Result<&mut Self> {
+        let mut rng = self.rng.clone();
+        self.add_layer(Layer::Transformer(TransformerEncoderLayer::new(embed_dim,num_heads,feedforward_dim,dropout,Initializer::XavierUniform,&mut rng,self.device)?))
+    }
+
+    /// Adds a transformer encoder block with the selected initializer.
+    pub fn emplace_transformer_encoder(&mut self,embed_dim: usize,num_heads: usize,feedforward_dim: usize,dropout: f64,initializer: Initializer,rng: &mut Rng) -> Result<&mut Self> { self.add_layer(Layer::Transformer(TransformerEncoderLayer::new(embed_dim,num_heads,feedforward_dim,dropout,initializer,rng,self.device)?)) }
+    /// Adds a transformer encoder block with the selected initializer.
+    pub fn emplace_transformer(&mut self,embed_dim: usize,num_heads: usize,feedforward_dim: usize,dropout: f64,initializer: Initializer,rng: &mut Rng) -> Result<&mut Self> { self.add_layer(Layer::Transformer(TransformerEncoderLayer::new(embed_dim,num_heads,feedforward_dim,dropout,initializer,rng,self.device)?)) }
+
+    /// Adds a preinitialized transformer encoder block.
+    pub fn append_transformer_encoder(&mut self,layer: TransformerEncoderLayer<T>) -> Result<&mut Self> { self.add_layer(Layer::Transformer(layer)) }
+    /// Adds a preinitialized transformer encoder block.
+    pub fn append_transformer(&mut self,layer: TransformerEncoderLayer<T>) -> Result<&mut Self> { self.add_layer(Layer::Transformer(layer)) }
 
     /// Inference fwd
     /// Dropout layer is disabled and layernorm use running stats 
