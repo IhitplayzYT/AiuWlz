@@ -1,6 +1,6 @@
 use Tensors::{autograd::Comp, dtype::Float, tensor::Tensor};
 use Utilities::{device::Device::Device, random::Random::Rng};
-use crate::{common::{Activation, EpochMetrics, FitOptions, Initializer, Loss, Result, invalid}, layer::Layer, layers::{attention::*,basic::*,cnn::*,rnn::*,spec::*}, loss::{loss_comp, metrics_loss_value, one_hot}, optim::{LrScheduler, Optimizer}};
+use crate::{common::{Activation, EpochMetrics, FitOptions, Initializer, Loss, Result, invalid}, layer::Layer, layers::{attention::*,basic::*,cnn::*,positional::*,rnn::*,spec::*}, loss::{loss_comp, metrics_loss_value, one_hot}, optim::{LrScheduler, Optimizer}};
 
 /// Similar to Pytorch Sequential api
 pub struct Sequential<T: Float> {
@@ -579,6 +579,11 @@ impl<T: Float> Sequential<T> {
         self.add_layer(Layer::Transformer(TransformerEncoderLayer::new(embed_dim,num_heads,feedforward_dim,dropout,Initializer::XavierUniform,&mut rng,self.device)?))
     }
 
+    /// Adds sinusoidal position embedding transforn to [batch, sequence, embed_dim] inputs
+    pub fn add_sinusoidal_positional_encoding(&mut self) -> Result<&mut Self> { self.add_layer(Layer::SinusoidalPositionalEncoding(SinusoidalPositionalEncoding::new())) }
+    /// Adds sinusoidal position embedding transforn to [batch, sequence, embed_dim] inputs
+    pub fn add_sin_encoder(&mut self) -> Result<&mut Self> { self.add_layer(Layer::SinusoidalPositionalEncoding(SinusoidalPositionalEncoding::new())) }
+
     /// Adds a transformer encoder block with the selected initializer.
     pub fn emplace_transformer_encoder(&mut self,embed_dim: usize,num_heads: usize,feedforward_dim: usize,dropout: f64,initializer: Initializer,rng: &mut Rng) -> Result<&mut Self> { self.add_layer(Layer::Transformer(TransformerEncoderLayer::new(embed_dim,num_heads,feedforward_dim,dropout,initializer,rng,self.device)?)) }
     /// Adds a transformer encoder block with the selected initializer.
@@ -619,14 +624,8 @@ impl<T: Float> Sequential<T> {
         let embedding = self.embedding.as_ref().ok_or_else(|| invalid("No embedding layer found"))?;
         if token_ids.ndim() != 2 || token_ids.shape()[0] == 0 || token_ids.shape()[1] == 0 { return Err(invalid("Token input must have shape [batch, sequence] with non zero dims")); }
         if token_ids.device() != self.device { return Err(invalid("Token id and model params must be on same dev")); }
-        // each batch can contain a sequence of token ids
-        let (batch,seq) = (token_ids.shape()[0],token_ids.shape()[1]);
-        let embedded = embedding.forward(token_ids)?.reshape(&[(batch * seq) as isize,embedding.embed_dim as isize])?; // Make proper sized lookup table for each token
-        let output = if self.layers.is_empty() { embedded } else {self.forward(&embedded)? };
-        let mut shape = vec![batch as isize, seq as isize];
-        shape.extend(output.shape()[1..].iter().map(|&d| d as isize));
-        // Reshape into the [batch,seq,...] shape
-        output.reshape(&shape).map_err(Into::into)
+        let embedded = embedding.forward(token_ids)?;
+        if self.layers.is_empty() { Ok(embedded) } else { self.forward(&embedded) }
     }
 
     /// Same as forward_tokens
@@ -650,13 +649,17 @@ impl<T: Float> Sequential<T> {
         let embed_dim = embedding.embed_dim;
         let pfx = [batch, seq];
         let target = if target.shape().starts_with(&pfx) {
-            let mut flat_shape = vec![(batch * seq) as isize];
-            flat_shape.extend(target.shape()[2..].iter().map(|&d| d as isize));
-            target.reshape(&flat_shape)?
-        } else if target.shape().first() == Some(&(batch * seq)) { target.clone() } else { return Err(invalid("Targets must start with [batch, seq] or flattened token count [batch * seq,...]")); };
+            target.clone()
+        } else if target.shape().first() == Some(&(batch * seq)) {
+            let mut sequence_shape = vec![batch as isize, seq as isize];
+            sequence_shape.extend(target.shape()[1..].iter().map(|&d| d as isize));
+            target.reshape(&sequence_shape)?
+        } else {
+            return Err(invalid("Targets must start with [batch, seq] or have a flattened token count [batch * seq,...]"));
+        };
         target.same_device(&weights)?;
         let embedding_node = Comp::leaf(weights);
-        let graph = embedding_node.index_select(0, &indices)?.reshape(&[(batch * seq) as isize, embed_dim as isize])?;
+        let graph = embedding_node.index_select(0, &indices)?.reshape(&[batch as isize, seq as isize, embed_dim as isize])?;
         self.train_graph_on_batch(graph, &target, loss, optim, vec![embedding_node])
     }
 
@@ -667,7 +670,14 @@ impl<T: Float> Sequential<T> {
             graph = next;
             param_comps.extend(params);
         }
-        let loss_node = loss_comp(&graph, target, loss)?;
+        let loss_node = if graph.ndim() == 3 && matches!(loss, Loss::CategoricalCrossEntropy | Loss::CategoricalCrossEntropyWithLogits) {
+            let (batch, seq, classes) = (graph.shape()[0], graph.shape()[1], graph.shape()[2]);
+            let flat_graph = graph.reshape(&[(batch * seq) as isize, classes as isize])?;
+            let flat_target = target.reshape(&[(batch * seq) as isize, classes as isize])?;
+            loss_comp(&flat_graph, &flat_target, loss)?
+        } else {
+            loss_comp(&graph, target, loss)?
+        };
         let loss_data = loss_node.item()?;
         loss_node.backward()?;
         let mut grads = Vec::with_capacity(param_comps.len());
