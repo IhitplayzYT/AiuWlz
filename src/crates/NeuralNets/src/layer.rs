@@ -1,6 +1,6 @@
 use Tensors::{autograd::Comp, dtype::Float, tensor::Tensor};
 use Utilities::random::Random::Rng;
-use crate::{common::{Activation, Initializer, Result, flatten, invalid, validate_activation, validate_feature_input}, layers::{attention::{Attention, MultiHeadAttention, TransformerEncoderLayer}, basic::{BatchNorm1d, Dense, Dropout, Identity, LayerNorm, PRelu, RMSNorm, ResidualBlock, Unflatten}, cnn::{AdaptiveAvgPool1d, AdaptiveAvgPool2d, AdaptiveMaxPool1d, AdaptiveMaxPool2d, AvgPool1d, AvgPool2d, Conv1d, Conv2d, ConvTranspose1d, ConvTranspose2d, MaxPool1d, MaxPool2d, validate_conv1d_input}, positional::SinusoidalPositionalEncoding, rnn::{Gru, Lstm}}};
+use crate::{common::{Activation, Initializer, Result, flatten, invalid, validate_activation, validate_feature_input}, layers::{attention::{Attention, MultiHeadAttention, TransformerEncoderLayer}, basic::{BatchNorm1d, Dense, Dropout, Identity, LayerNorm, PRelu, RMSNorm, ResidualBlock, Unflatten}, cnn::{AdaptiveAvgPool1d, AdaptiveAvgPool2d, AdaptiveMaxPool1d, AdaptiveMaxPool2d, AvgPool1d, AvgPool2d, Conv1d, Conv2d, ConvTranspose1d, ConvTranspose2d, MaxPool1d, MaxPool2d, validate_conv1d_input}, positional::{RotaryPositionalEncoding, SinusoidalPositionalEncoding}, rnn::{Gru, Lstm}}};
 
 /// Layer Wrapper using for NN
 #[derive(Clone,Debug)]
@@ -38,6 +38,7 @@ pub enum Layer<T: Float> {
     MultiHeadAttention(MultiHeadAttention<T>),
     Transformer(TransformerEncoderLayer<T>),
     SinusoidalPositionalEncoding(SinusoidalPositionalEncoding),
+    RotaryPositionalEncoding(RotaryPositionalEncoding),
 }
 
 impl<T: Float> Layer<T> {
@@ -79,7 +80,7 @@ impl<T: Float> Layer<T> {
             Layer::Conv2d(x) => *cnt += x.param_count(),
             Layer::Dense(x) => *cnt += x.param_count(),
             Layer::Dropout(x) => *cnt += x.param_count(),
-            Layer::Activation(_) | Layer::Flatten | Layer::Identity(_) | Layer::Unflatten(_) | Layer::SinusoidalPositionalEncoding(_) | Layer::AdaptiveAvgPool1d(_) | Layer::AdaptiveAvgPool2d(_) | Layer::AdaptiveMaxPool1d(_) | Layer::AdaptiveMaxPool2d(_) | Layer::GlobalAvgPool1d | Layer::GlobalAvgPool2d | Layer::GlobalMaxPool1d | Layer::GlobalMaxPool2d | Layer::MaxPool1d(_) | Layer::MaxPool2d(_)=> *cnt += 0,
+            Layer::Activation(_) | Layer::Flatten | Layer::Identity(_) | Layer::Unflatten(_) | Layer::SinusoidalPositionalEncoding(_) | Layer::RotaryPositionalEncoding(_) | Layer::AdaptiveAvgPool1d(_) | Layer::AdaptiveAvgPool2d(_) | Layer::AdaptiveMaxPool1d(_) | Layer::AdaptiveMaxPool2d(_) | Layer::GlobalAvgPool1d | Layer::GlobalAvgPool2d | Layer::GlobalMaxPool1d | Layer::GlobalMaxPool2d | Layer::MaxPool1d(_) | Layer::MaxPool2d(_)=> *cnt += 0,
             Layer::LayerNorm(x) => *cnt += x.param_count(),
             Layer::PRelu(x) => *cnt += x.param_count(),
             Layer::Residual(x) => x.layers.iter().for_each(|x| x._param_cnt_helper(cnt)),
@@ -180,7 +181,7 @@ impl<T: Float> Layer<T> {
             Self::Residual(x) => x.layers.iter().find_map(Layer::input_size),
             Self::MultiHeadAttention(x) => Some(x.embed_dim),
             Self::Transformer(x) => Some(x.embed_dim),
-            Self::Flatten | Self::Dropout(_) | Self::Identity(_) | Self::Activation(_) | Self::Attention(_) | Self::SinusoidalPositionalEncoding(_) | Self::MaxPool1d(_) | Self::MaxPool2d(_) | Self::AvgPool1d(_) | Self::AvgPool2d(_) | Self::AdaptiveAvgPool1d(_) | Self::AdaptiveAvgPool2d(_) | Self::AdaptiveMaxPool1d(_) | Self::AdaptiveMaxPool2d(_) | Self::GlobalAvgPool1d | Self::GlobalAvgPool2d | Self::GlobalMaxPool1d | Self::GlobalMaxPool2d | Self::Unflatten(_) => None
+            Self::Flatten | Self::Dropout(_) | Self::Identity(_) | Self::Activation(_) | Self::Attention(_) | Self::SinusoidalPositionalEncoding(_) | Self::RotaryPositionalEncoding(_) | Self::MaxPool1d(_) | Self::MaxPool2d(_) | Self::AvgPool1d(_) | Self::AvgPool2d(_) | Self::AdaptiveAvgPool1d(_) | Self::AdaptiveAvgPool2d(_) | Self::AdaptiveMaxPool1d(_) | Self::AdaptiveMaxPool2d(_) | Self::GlobalAvgPool1d | Self::GlobalAvgPool2d | Self::GlobalMaxPool1d | Self::GlobalMaxPool2d | Self::Unflatten(_) => None
         }
     }
 
@@ -191,6 +192,7 @@ impl<T: Float> Layer<T> {
             Self::MultiHeadAttention(layer) => layer.forward(input),
             Self::Transformer(layer) => layer.forward(input),
             Self::SinusoidalPositionalEncoding(layer) => layer.forward(input),
+            Self::RotaryPositionalEncoding(layer) => layer.forward(input),
             Self::Dense(layer) => layer.forward(input),
             Self::Conv1d(layer) => layer.forward(input),
             Self::Conv2d(layer) => layer.forward(input),
@@ -356,6 +358,7 @@ impl<T: Float> Layer<T> {
                 let positions = SinusoidalPositionalEncoding::encode::<T>(idx, embed_dim, input.data().device())?;
                 Ok((input.add(&Comp::constant(positions))?,Vec::new()))
             },
+            Self::RotaryPositionalEncoding(layer) => Ok((layer.forward_graph(input)?, Vec::new())),
             Self::Dropout(layer) => {
                 if !training || layer.probability == 0.0 { return Ok((input.clone(), Vec::new())); }
                 let data = input.data();

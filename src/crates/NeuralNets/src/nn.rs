@@ -584,6 +584,11 @@ impl<T: Float> Sequential<T> {
     /// Adds sinusoidal position embedding transforn to [batch, sequence, embed_dim] inputs
     pub fn add_sin_encoder(&mut self) -> Result<&mut Self> { self.add_layer(Layer::SinusoidalPositionalEncoding(SinusoidalPositionalEncoding::new())) }
 
+    /// Adds rotary positional encoding (RoPE) with the default frequency base.
+    pub fn add_rotary_positional_encoding(&mut self) -> Result<&mut Self> { self.add_layer(Layer::RotaryPositionalEncoding(RotaryPositionalEncoding::new())) }
+    /// Adds rotary positional encoding with a custom frequency base.
+    pub fn add_rope(&mut self, base: f64) -> Result<&mut Self> { self.add_layer(Layer::RotaryPositionalEncoding(RotaryPositionalEncoding::new_with_base(base)?)) }
+
     /// Adds a transformer encoder block with the selected initializer.
     pub fn emplace_transformer_encoder(&mut self,embed_dim: usize,num_heads: usize,feedforward_dim: usize,dropout: f64,initializer: Initializer,rng: &mut Rng) -> Result<&mut Self> { self.add_layer(Layer::Transformer(TransformerEncoderLayer::new(embed_dim,num_heads,feedforward_dim,dropout,initializer,rng,self.device)?)) }
     /// Adds a transformer encoder block with the selected initializer.
