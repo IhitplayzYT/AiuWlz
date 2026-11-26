@@ -53,21 +53,13 @@ impl<T: Float> Sequential<T> {
 
     /// The input size to the Sequential layers
     pub fn input_size(&self) -> Option<usize> { 
-        self.layers.iter().find_map(|l| { match l { 
-                Layer::Layer(z) => z.input_size(),
-                Layer::Dense(d) => Some(d.input_size()),
-                Layer::Lstm(r) => Some(r.input_sz), 
-                Layer::Gru(r) => Some(r.input_sz),
-                Layer::MultiHeadAttention(r) => Some(r.embed_dim),
-                Layer::Transformer(r) => Some(r.embed_dim),
-                _ => None 
-            }})
+        self.layers.iter().find_map(Layer::input_size)
     }
 
-    // TODO: Yet to migrate completeely the a=paramteric layers compoennt
     /// Output size of the Sequential layers:
     pub fn output_size(&self) -> Option<usize> {
         for layer in self.layers.iter().rev() {
+            let layer = layer.unwrapped();
             match layer {
                 Layer::Dense(x) => return Some(x.output_size()),
                 Layer::Conv1d(x) => return Some(x.out_channels),
@@ -174,6 +166,7 @@ impl<T: Float> Sequential<T> {
         if !inited && !params.is_empty() { self.device = params[0].device(); }        
         let mut last_features = None;
         for previous in self.layers.iter().rev() {
+            let previous = previous.unwrapped();
             match previous {
                 Layer::Dense(d) => {last_features = Some(d.output_size());break;},
                 Layer::Conv2d(d) => {last_features = Some(d.out_channels);break;},
@@ -192,52 +185,52 @@ impl<T: Float> Sequential<T> {
                 _ => {}
             }
         }
-
-        if let (Some(last), Layer::Dense(next)) = (last_features, &layer) {
+        let next_layer = layer.unwrapped();
+        if let (Some(last), Layer::Dense(next)) = (last_features, next_layer) {
             if last != next.input_size() { return Err(invalid(format!("Input size {} does not match previous feature size {last}",next.input_size()))); }
         }
 
-        if let (Some(last), Layer::LayerNorm(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::LayerNorm(next)) = (last_features, next_layer) {
             if last != next.features { return Err(invalid(format!("Layer norm features {} does not match previous feature size {last}",next.features))); }
         }
 
-        if let (Some(last), Layer::RMSNorm(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::RMSNorm(next)) = (last_features, next_layer) {
             if last != next.features { return Err(invalid(format!("RMS norm features {} does not match previous feature size {last}",next.features))); }
         }
 
-        if let (Some(last), Layer::BatchNorm1d(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::BatchNorm1d(next)) = (last_features, next_layer) {
             if last != next.features { return Err(invalid(format!("Batch norm features {} does not match previous feature size {last}",next.features))); }
         }
 
-        if let (Some(last), Layer::Conv1d(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::Conv1d(next)) = (last_features, next_layer) {
             if last != next.in_channels { return Err(invalid(format!("Convolution channels {} do not match previous feature count {last}",next.in_channels))); }
         }
 
-        if let (Some(last), Layer::Conv2d(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::Conv2d(next)) = (last_features, next_layer) {
             if last != next.in_channels { return Err(invalid(format!("Convolution channels {} do not match previous feature count {last}",next.in_channels))); }
         }
 
-        if let (Some(last), Layer::ConvTranspose1d(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::ConvTranspose1d(next)) = (last_features, next_layer) {
             if last != next.in_channels { return Err(invalid(format!("Convolution channels {} do not match previous feature count {last}",next.in_channels))); }
         }
 
-        if let (Some(last), Layer::ConvTranspose2d(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::ConvTranspose2d(next)) = (last_features, next_layer) {
             if last != next.in_channels { return Err(invalid(format!("Convolution channels {} do not match previous feature count {last}",next.in_channels))); }
         }
 
-        if let (Some(last), Layer::Lstm(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::Lstm(next)) = (last_features, next_layer) {
             if last != next.input_sz { return Err(invalid(format!("LSTM input size {} does not match previous feature count {last}",next.input_sz))); }
         }
 
-        if let (Some(last), Layer::Gru(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::Gru(next)) = (last_features, next_layer) {
             if last != next.input_sz { return Err(invalid(format!("GRU input size {} does not match previous feature count {last}",next.input_sz))); }
         }
 
-        if let (Some(last), Layer::MultiHeadAttention(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::MultiHeadAttention(next)) = (last_features, next_layer) {
             if last != next.embed_dim { return Err(invalid(format!("Attention embedding size {} does not match previous feature count {last}",next.embed_dim))); }
         }
 
-        if let (Some(last), Layer::Transformer(next)) = (last_features, &layer) {
+        if let (Some(last), Layer::Transformer(next)) = (last_features, next_layer) {
             if last != next.embed_dim { return Err(invalid(format!("Transformer embedding size {} does not match previous feature count {last}",next.embed_dim))); }
         }
 
@@ -298,6 +291,7 @@ impl<T: Float> Sequential<T> {
     pub fn append_conv1d(&mut self,layer: Conv1d<T>) -> Result<&mut Self> {
         self.add_layer(Layer::Conv1d(layer))
     }
+
 
     // ---------------------------------------------- ConvTranspose2D -----------------------------------------------
     /// Adds a ConvTranspose2D layer

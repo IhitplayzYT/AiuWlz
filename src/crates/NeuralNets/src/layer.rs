@@ -44,6 +44,13 @@ pub enum Layer<T: Float> {
 
 impl<T: Float> Layer<T> {
 
+    pub fn unwrapped(&self) -> &Self {
+        match self {
+            Self::Layer(layer) => layer.unwrapped(),
+            layer => layer,
+        }
+    }
+
     /// Get the tensor params from the Layer
     pub fn params(&self) -> Vec<Tensor<T>> {
         match self {
@@ -143,7 +150,7 @@ impl<T: Float> Layer<T> {
                 Ok(())
             },
             Self::Layer(z) => {
-                z.set_params(params);
+                z.set_params(params)?;
                 Ok(())
             },
             _ if params.is_empty() => Ok(()),
