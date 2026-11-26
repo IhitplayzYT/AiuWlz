@@ -39,6 +39,7 @@ pub enum Layer<T: Float> {
     Transformer(TransformerEncoderLayer<T>),
     SinusoidalPositionalEncoding(SinusoidalPositionalEncoding),
     RotaryPositionalEncoding(RotaryPositionalEncoding),
+    Layer(Box<Layer<T>>)
 }
 
 impl<T: Float> Layer<T> {
@@ -60,6 +61,7 @@ impl<T: Float> Layer<T> {
             Self::Gru(x) => vec![x.w_ih.clone(), x.w_hh.clone(), x.b_ih.clone(), x.b_hh.clone()],
             Self::MultiHeadAttention(x) => x.params(),
             Self::Transformer(x) => x.params(),
+            Self::Layer(x) => x.params(),
             _ => Vec::new(),
         }
     }
@@ -92,6 +94,7 @@ impl<T: Float> Layer<T> {
             Layer::Transformer(x) => *cnt += x.param_count(),
             Layer::Attention(x) => *cnt += x.param_count(),
             Layer::RMSNorm(x) => *cnt += x.param_count(),
+            Layer::Layer(x) => *cnt += x.param_count()
         };
     }
 
@@ -139,6 +142,10 @@ impl<T: Float> Layer<T> {
                 }
                 Ok(())
             },
+            Self::Layer(z) => {
+                z.set_params(params);
+                Ok(())
+            },
             _ if params.is_empty() => Ok(()),
             _ => Err(invalid("stateless layer cannot accept parameters")),
         }
@@ -161,6 +168,7 @@ impl<T: Float> Layer<T> {
             Self::Flatten => None,
             Self::MultiHeadAttention(x) => Some(x.embed_dim),
             Self::Transformer(x) => Some(x.embed_dim),
+            Self::Layer(z) => z.output_size(input_features),
             _ => input_features,
         }
     }
@@ -181,7 +189,8 @@ impl<T: Float> Layer<T> {
             Self::Residual(x) => x.layers.iter().find_map(Layer::input_size),
             Self::MultiHeadAttention(x) => Some(x.embed_dim),
             Self::Transformer(x) => Some(x.embed_dim),
-            Self::Flatten | Self::Dropout(_) | Self::Identity(_) | Self::Activation(_) | Self::Attention(_) | Self::SinusoidalPositionalEncoding(_) | Self::RotaryPositionalEncoding(_) | Self::MaxPool1d(_) | Self::MaxPool2d(_) | Self::AvgPool1d(_) | Self::AvgPool2d(_) | Self::AdaptiveAvgPool1d(_) | Self::AdaptiveAvgPool2d(_) | Self::AdaptiveMaxPool1d(_) | Self::AdaptiveMaxPool2d(_) | Self::GlobalAvgPool1d | Self::GlobalAvgPool2d | Self::GlobalMaxPool1d | Self::GlobalMaxPool2d | Self::Unflatten(_) => None
+            Self::Flatten | Self::Dropout(_) | Self::Identity(_) | Self::Activation(_) | Self::Attention(_) | Self::SinusoidalPositionalEncoding(_) | Self::RotaryPositionalEncoding(_) | Self::MaxPool1d(_) | Self::MaxPool2d(_) | Self::AvgPool1d(_) | Self::AvgPool2d(_) | Self::AdaptiveAvgPool1d(_) | Self::AdaptiveAvgPool2d(_) | Self::AdaptiveMaxPool1d(_) | Self::AdaptiveMaxPool2d(_) | Self::GlobalAvgPool1d | Self::GlobalAvgPool2d | Self::GlobalMaxPool1d | Self::GlobalMaxPool2d | Self::Unflatten(_) => None,
+            Self::Layer(z) => z.input_size()
         }
     }
 
@@ -203,6 +212,7 @@ impl<T: Float> Layer<T> {
             Self::Identity(_) => Ok(input.clone()),
             Self::Unflatten(layer) => unflatten(input,layer),
             Self::Dropout(_) => Ok(input.clone()),
+            Self::Layer(z) => z.forward(input),
             Self::BatchNorm1d(layer) => {
                 if input.ndim() != 2 { return Err(invalid("Batch norm expects [batch, features] input")); }
                 validate_feature_input(input, layer.features, "batch norm")?;
@@ -279,6 +289,7 @@ impl<T: Float> Layer<T> {
                 let b = Comp::leaf(layer.bias.clone());
                 Ok((apply_activation(&input.matmul(&w)?.add(&b)?, layer.activation)?, vec![w, b]))
             },
+            Self::Layer(z) => { z.forward_graph(input, training, rng) },
             Self::Conv1d(layer) => {
                 let x = input.data();
                 validate_conv1d_input(&x, layer.in_channels)?;
@@ -613,8 +624,6 @@ fn adaptive_pool2d_comp<T: Float>(input: &Comp<T>,output_size: (usize,usize),max
     }
     Comp::cat(&rows.iter().collect::<Vec<_>>(),2).map_err(Into::into)
 }
-
-
 
 // Do forward pass
 pub(crate) fn activate_tensor<T: Float>(x: &Tensor<T>,activation: Activation) -> Result<Tensor<T>> {

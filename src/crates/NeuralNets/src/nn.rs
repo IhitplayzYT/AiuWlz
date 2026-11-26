@@ -54,6 +54,7 @@ impl<T: Float> Sequential<T> {
     /// The input size to the Sequential layers
     pub fn input_size(&self) -> Option<usize> { 
         self.layers.iter().find_map(|l| { match l { 
+                Layer::Layer(z) => z.input_size(),
                 Layer::Dense(d) => Some(d.input_size()),
                 Layer::Lstm(r) => Some(r.input_sz), 
                 Layer::Gru(r) => Some(r.input_sz),
@@ -63,6 +64,7 @@ impl<T: Float> Sequential<T> {
             }})
     }
 
+    // TODO: Yet to migrate completeely the a=paramteric layers compoennt
     /// Output size of the Sequential layers:
     pub fn output_size(&self) -> Option<usize> {
         for layer in self.layers.iter().rev() {
