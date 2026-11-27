@@ -6,6 +6,7 @@ use crate::{
     common::invalid,
     layer::apply_activation,
     layers::basic::{Dense, LayerNorm},
+    layers::positional::RotaryPositionalEncoding,
 };
 
 /// Normal Attention
@@ -70,6 +71,11 @@ impl<T: Float> MultiHeadAttention<T> {
 
     /// Fwd pass backprop graph
     pub fn forward_graph(&self, input: &Comp<T>) -> Result<(Comp<T>, Vec<Comp<T>>)> {
+        self.forward_graph_with_rope(input, None)
+    }
+
+    /// Fwd pass with rotary positional encoding applied to the query and key projections.
+    pub fn forward_graph_with_rope(&self, input: &Comp<T>, rope: Option<&RotaryPositionalEncoding>) -> Result<(Comp<T>, Vec<Comp<T>>)> {
         validate(input, self.embed_dim, "MultiHeadAttention")?;
         input.data().same_device(&self.q.weights)?;
         let (q, qw, qb) = dense_graph(input, &self.q)?;
@@ -80,8 +86,16 @@ impl<T: Float> MultiHeadAttention<T> {
         let split_heads = |x: Comp<T>| -> Result<Comp<T>> {
             x.reshape(&[batch as isize, idx as isize, self.n_heads as isize, head_dim as isize])?.permute(&[0, 2, 1, 3])
         };
-        let q = split_heads(q)?;
-        let k = split_heads(k)?;
+        let apply_rope = |x: Comp<T>| -> Result<Comp<T>> {
+            let x = split_heads(x)?;
+            if let Some(rope) = rope {
+                if head_dim % 2 != 0 { return Err(invalid("RoPE requires an even attention head dimension")); }
+                let x = x.reshape(&[(batch * self.n_heads) as isize, idx as isize, head_dim as isize])?;
+                Ok(rope.forward_graph(&x)?.reshape(&[batch as isize, self.n_heads as isize, idx as isize, head_dim as isize])?)
+            } else { Ok(x) }
+        };
+        let q = apply_rope(q)?;
+        let k = apply_rope(k)?;
         let v = split_heads(v)?;
         // attention softmax(q * k_T / root(d)) * v
         let mut scores = q.matmul(&k.transpose(2, 3)?)?.div_scalar(T::from_f64((head_dim as f64).sqrt()))?; // [batch,head_idx,idx,idx]
@@ -142,8 +156,13 @@ impl<T: Float> TransformerEncoderLayer<T> {
     /// Input is Postional embeeding
     /// in -> MHA -> Layernorn(MHA+in) -> FFN -> Layernorm(Layernorn(MHA+in)+FFN) 
     pub fn forward_graph(&self, input: &Comp<T>, training: bool, rng: &mut Rng) -> Result<(Comp<T>, Vec<Comp<T>>)> {
+        self.forward_graph_with_rope(input, training, rng, None)
+    }
+
+    /// GPT-style forward pass with RoPE applied to Q/K before causal attention.
+    pub fn forward_graph_with_rope(&self, input: &Comp<T>, training: bool, rng: &mut Rng, rope: Option<&RotaryPositionalEncoding>) -> Result<(Comp<T>, Vec<Comp<T>>)> {
         validate(input, self.embed_dim, "Transformer")?;
-        let (attention, mut params) = self.attention.forward_graph(input)?;
+        let (attention, mut params) = self.attention.forward_graph_with_rope(input, rope)?;
         let attention = apply_dropout(&attention, self.dropout, training, rng)?;
         let x = layer_norm_graph(&input.add(&attention)?, &self.norm_attention, &mut params)?;
         let (ffn, fw, fb) = dense_graph(&x, &self.ffn_in)?;
