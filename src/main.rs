@@ -1,76 +1,75 @@
-use std::{collections::HashMap,env,error::Error,path::PathBuf};
-
-use Dataloader::images::{class_directories, load_split};
-use NeuralNets::{Activation, FitOptions, Initializer, Loss, NeuralNetwork, Optimizer};
-use Tensors::tensor::Tensor;
+use std::{env, error::Error};
+use NeuralNets::{Activation, Initializer, RotaryPositionalEncoding};
+use NeuralNets::layers::{attention::TransformerEncoderLayer, basic::LayerNorm, spec::TokenEmbedding};
+use Tensors::{autograd::Comp, dtype::Float, tensor::Tensor};
 use Utilities::{device::Device::Device, random::Random::Rng};
 
+#[derive(Clone, Debug)]
+struct Gpt3Config {
+    vocab_size: usize,
+    max_seq_len: usize,
+    layers: usize,
+    heads: usize,
+    width: usize,
+}
+
+impl Gpt3Config {
+    fn std_gpt() -> Self {Self { vocab_size: 50_257, max_seq_len: 2_048, layers: 12, heads: 12, width: 768 }}
+
+    fn validate(&self) -> Result<(), Box<dyn Error>> {
+        if self.vocab_size == 0 || self.max_seq_len == 0 || self.layers == 0 || self.heads == 0 || self.width == 0 { return Err("GPT dimensions must all be positive".into()); }
+        if self.width % self.heads != 0 || (self.width / self.heads) % 2 != 0 { return Err("width must divide evenly across heads, with an even head dimension for RoPE".into()); }
+        Ok(())
+    }
+}
+
+struct Gpt3<T: Float> {
+    config: Gpt3Config,
+    token_embedding: TokenEmbedding<T>,
+    blocks: Vec<TransformerEncoderLayer<T>>,
+    rope: RotaryPositionalEncoding,
+    final_norm: LayerNorm<T>,
+    device: Device,
+}
+
+impl<T: Float> Gpt3<T> {
+    fn new(config: Gpt3Config, device: Device, rng: &mut Rng) -> Result<Self, Box<dyn Error>> {
+        config.validate()?;
+        let token_embedding = TokenEmbedding::new(config.vocab_size, config.width, Initializer::Normal, rng, device)?;
+        let mut blocks = Vec::with_capacity(config.layers);
+        for _ in 0..config.layers {
+            let mut block = TransformerEncoderLayer::new(config.width,config.heads,config.width * 4,0.0,Initializer::XavierUniform,rng,device)?;
+            block.ffn_in.activation = Activation::Gelu;
+            block.attention.causal = true;
+            blocks.push(block);
+        }
+        Ok(Self {config: config.clone(),token_embedding,blocks,rope: RotaryPositionalEncoding::new(),final_norm: LayerNorm::new(config.width, T::from_f64(1e-5), device)?,device})
+    }
+
+    /// Input: [batch, seq]
+    /// Output: [batch, seq , vocab_size].
+    fn forward(&self, token_ids: &Tensor<i32>) -> Result<Tensor<T>, Box<dyn Error>> {
+        if token_ids.ndim() != 2 || token_ids.shape()[0] == 0 || token_ids.shape()[1] == 0 {return Err("GPT expects non-empty token IDs shaped [batch, sequence]".into());}
+        if token_ids.shape()[1] > self.config.max_seq_len { return Err(format!("sequence length exceeds configured maximum {}", self.config.max_seq_len).into()); }
+        if token_ids.device() != self.device { return Err("token IDs and model must be on the same device".into()); }
+        let mut hidden = self.token_embedding.forward(token_ids)?;
+        for block in &self.blocks {
+            hidden = block.forward_graph_with_rope(&Comp::constant(hidden), false, &mut Rng::seed(0), Some(&self.rope))?.0.data();
+        }
+        let hidden = hidden.layer_norm(self.final_norm.epsilon)?.mul(&self.final_norm.weight)?.add(&self.final_norm.bias)?;
+        // Tie the output projection to the token embedding matrix.
+        Ok(hidden.matmul(&self.token_embedding.weights.transpose(0, 1)?)?)
+    }
+
+    fn param_count(&self) -> usize { self.token_embedding.weights.numel() + self.blocks.iter().map(TransformerEncoderLayer::param_count).sum::<usize>() + self.final_norm.param_count() }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 3 || args.len() > 6 {
-        eprintln!("Usage: cargo run -- <train_dir> <test_dir> [epochs] [batch_size] [cuda:N|cpu]");
-        eprintln!("Expected folders: <root>/<class_name>/<image files>");
-        return Ok(());
-    }
-    let train_root = PathBuf::from(&args[1]);
-    let test_root = PathBuf::from(&args[2]);
-    let epochs = parse_arg(&args, 3, 5, "epochs")?;
-    let batch_size = parse_arg(&args, 4, 16, "batch size")?;
-    let device = Device::from(args.get(5).map(String::as_str).unwrap_or("cuda:0"));
-    if epochs == 0 || batch_size == 0 { return Err("epochs and batch size must be greater than zero".into()); }
-
-    let class_names = class_directories(&train_root)?;
-    if class_names.len() < 2 { return Err(format!("expected at least two class subdirectories in {}",train_root.display()).into()); }
-    let class_to_id: HashMap<String, usize> = class_names.iter().enumerate().map(|(id, name)| (name.clone(), id)).collect();
-
-    println!("Classes: {}", class_names.join(", "));
-    println!("Loading training images from {}", train_root.display());
-    let (train_images, train_labels) = load_split(&train_root, &class_to_id)?;
-    println!("Loading test images from {}", test_root.display());
-    let (test_images, test_labels) = load_split(&test_root, &class_to_id)?;
-    let train_x = Tensor::<f32>::stack(&train_images.iter().collect::<Vec<_>>(), 0)?.to_device(device)?;
-    let train_y = one_hot(&train_labels, class_names.len())?.to_device(device)?;
-    let test_x = Tensor::<f32>::stack(&test_images.iter().collect::<Vec<_>>(), 0)?.to_device(device)?;
-    let test_y = one_hot(&test_labels, class_names.len())?.to_device(device)?;
-    println!("Training on {} images ({} augmented examples); testing on {} images",train_labels.len() / 2,train_labels.len(),test_labels.len());
-    println!("Using device: {device}");
-    let mut model = NeuralNetwork::<f32>::new_on(device);
-    model.add_conv2d(3, 16, (3, 3), (1, 1), (1, 1))?;
-    model.add_max_pool2d((2, 2), (2, 2), (0, 0))?;
-    model.add_conv2d(16, 32, (3, 3), (1, 1), (1, 1))?;
-    model.add_max_pool2d((2, 2), (2, 2), (0, 0))?;
-    model.add_global_avg_pool2d()?;
-    model.add_flatten()?;
-    let mut model_rng = Rng::seed(7);
-    model.emplace_dense(32,class_names.len(),Activation::None,Initializer::XavierUniform,&mut model_rng)?;
-    println!("CNN has {} trainable parameters", model.param_count());
-    let mut optimizer = Optimizer::adam(1e-3_f32)?;
-    let options = FitOptions {epochs,batch_size,shuffle: true,seed: 42};
-    for metrics in model.fit(&train_x,&train_y,Loss::CategoricalCrossEntropyWithLogits,&mut optimizer,&options)? { 
-        println!("epoch {:>3}: loss {:.5}", metrics.epoch, metrics.loss);
-    }
-    let test_loss = model.eval(&test_x, &test_y, Loss::CategoricalCrossEntropyWithLogits)?;
-    let accuracy = model.accuracy(&test_x, &test_y)?;
-    println!("Test loss: {:.5}", test_loss);
-    println!("Test accuracy: {:.2}%", accuracy * 100.0);
-
-    let predictions = model.predict_classes(&test_x)?.to_vec()?;
-    println!("Test predictions:");
-    for (index, (expected, predicted)) in test_labels.iter().zip(predictions).enumerate() { println!("  image {:>4}: predicted={} actual={}",index + 1,class_names[predicted as usize],class_names[*expected]); }
+    let mut rng = Rng::seed(7);
+    let model = Gpt3::<f32>::new( if env::args().any(|arg| arg == "--gpt3-125m") {Gpt3Config::std_gpt()} else {Gpt3Config { vocab_size: 256, max_seq_len: 128, layers: 2, heads: 4, width: 128 }}, Device::Cpu, &mut rng)?;
+    let token_ids = Tensor::from_vec(vec![1_i32, 42, 17, 9], &[1, 4])?;
+    let logits = model.forward(&token_ids)?;
+    println!("GPT-style decoder: {} transformer blocks, {} parameters", model.blocks.len(), model.param_count());
+    println!("Input shape: [1, 4]; logits shape: {:?}", logits.shape());
     Ok(())
-}
-
-fn parse_arg(args: &[String], index: usize, default: usize, name: &str) -> Result<usize, Box<dyn Error>> {
-    match args.get(index) {
-        Some(value) => Ok(value.parse().map_err(|_| format!("invalid {name}: {value}"))?),
-        None => Ok(default),
-    }
-}
-
-fn one_hot(labels: &[usize], classes: usize) -> Result<Tensor<f32>, Box<dyn Error>> {
-    let mut values = vec![0.0_f32; labels.len() * classes];
-    for (row, &class_id) in labels.iter().enumerate() {
-        values[row * classes + class_id] = 1.0;
-    }
-    Ok(Tensor::from_vec(values, &[labels.len(), classes])?)
 }
