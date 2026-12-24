@@ -30,6 +30,82 @@ macro_rules! If {
 }
 
 
+macro_rules! impl_checkpointable {
+    ($model:ty, [$($field:ident),* $(,)?]) => {
+
+        impl Serialisable for $model {
+            fn serialise(
+                &self,
+                schema: &[&str],
+            ) -> serde_json::Result<String> {
+
+                let mut map = serde_json::Map::new();
+
+                for &field in schema {
+                    match field {
+                        $(
+                            stringify!($field) => {
+                                map.insert(
+                                    field.to_string(),
+                                    serde_json::to_value(&self.$field)?
+                                );
+                            }
+                        )*
+
+                        _ => {
+                            return Err(
+                                <serde_json::Error as serde::ser::Error>::custom(
+                                    format!("Unknown field: {field}")
+                                )
+                            );
+                        }
+                    }
+                }
+
+                serde_json::to_string(&map)
+            }
+        }
+
+        impl Deserialisable for $model {
+            fn deserialise(
+                &mut self,
+                serialised: &str,
+                schema: &[&str],
+            ) -> serde_json::Result<()> {
+
+                let mut map: serde_json::Map<String, serde_json::Value> =
+                    serde_json::from_str(serialised)?;
+
+                for &field in schema {
+                    match field {
+                        $(
+                            stringify!($field) => {
+                                let value = map.remove(field).ok_or_else(|| {
+                                    <serde_json::Error as serde::de::Error>::custom(
+                                        format!("Missing field: {field}")
+                                    )
+                                })?;
+
+                                self.$field = serde_json::from_value(value)?;
+                            }
+                        )*
+
+                        _ => {
+                            return Err(
+                                <serde_json::Error as serde::de::Error>::custom(
+                                    format!("Unknown field: {field}")
+                                )
+                            );
+                        }
+                    }
+                }
+
+                Ok(())
+            }
+        }
+    };
+}
+
 // #[proc_macro]
 // pub fn autograd(input: TokenStream) -> TokenStream{
 //     let parsed = parse_macro_input!(input as Block);

@@ -64,6 +64,11 @@ dependencies = [
 [[package]]
 name = "ModelSaveLoad"
 version = "0.1.0"
+dependencies = [
+ "Macro",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "NeuralNets"
