@@ -213,9 +213,10 @@ pub struct Logger {
 }
 
 impl Logger {
-    pub fn new(output: OutputStream) -> io::Result<Self> {Self::with_sink(output.open()?)}
+    pub fn new(output: OutputStream) -> io::Result<Self> {Self::with_boxed_sink(output.open()?)}
 
-    pub fn with_sink(sink: impl LogSink + 'static) -> io::Result<Self> {Ok(Self {sink: Box::new(sink),formatter: Box::<TextFormatter>::default(),metadata: HashMap::new(),target: None,min_level: LogLevel::Trace,flush_policy: FlushPolicy::Immediate,buffer: Vec::new(),buffered_records: 0})}
+    pub fn with_sink(sink: impl LogSink + 'static) -> io::Result<Self> {Self::with_boxed_sink(Box::new(sink))}
+    fn with_boxed_sink(sink: Box<dyn LogSink>) -> io::Result<Self> {Ok(Self {sink,formatter: Box::<TextFormatter>::default(),metadata: HashMap::new(),target: None,min_level: LogLevel::Trace,flush_policy: FlushPolicy::Immediate,buffer: Vec::new(),buffered_records: 0})}
     pub fn from_writer<W: Write + Send + 'static>(writer: W) -> io::Result<Self> {Self::with_sink(WriterSink::new(writer))}
 
     pub fn set_flush_policy(&mut self, policy: FlushPolicy) -> Result<(), LogError> {
