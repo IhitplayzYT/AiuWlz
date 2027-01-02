@@ -2,6 +2,7 @@ use std::fs;
 pub mod Contracts{
     
     pub trait Serialisable{
+        /// Serialise the complete when schema is empty, or else named fields in schema
         fn serialise(&self,schema:&[&str]) -> serde_json::Result<String>;
     }
 
@@ -17,33 +18,16 @@ pub mod Contracts{
     fn x() {
     }
 
+    #[derive(serde::Serialize, serde::Deserialize)]
     pub struct CheckpointModel<T>{
         base_model: T,
     }
 
-    impl<T> Serialisable for CheckpointModel<T> {
-        fn serialise(&self,schema:&[&str]) -> serde_json::Result<String> {
-            todo!()
-        }
-    }
-
-    impl<T> Deserialisable for CheckpointModel<T> {
-        fn deserialise(&mut self,serialised:&str,schema:&[&str]) -> serde_json::Result<()> {
-            todo!()
-        }
-    }
-
-    impl<T> Checkpointable for CheckpointModel<T> {
-        fn load(&self,path:&str) -> Result<(),std::io::Error> {
-           Ok(()) 
-        }
-
-        fn save(&self,path:&str) -> Result<(),std::io::Error> {
-            
-            Ok(())    
-        }
-
-
+    impl<T> CheckpointModel<T> {
+        pub fn new(base_model: T) -> Self { Self { base_model } }
+        pub fn model(&self) -> &T { &self.base_model }
+        pub fn model_mut(&mut self) -> &mut T { &mut self.base_model }
+        pub fn into_inner(self) -> T { self.base_model }
     }
 
     pub enum CheckpointError {
@@ -63,6 +47,52 @@ pub mod Contracts{
         }
     }
 
+
+    impl<T> Serialisable for T where T: serde::Serialize {
+        fn serialise(&self, schema: &[&str]) -> serde_json::Result<String> {
+            let value = serde_json::to_value(self)?;
+            if schema.is_empty() { return serde_json::to_string(&value); }
+            let object = value.as_object().ok_or_else(|| <serde_json::Error as serde::ser::Error>::custom("schema selection requires a JSON object"))?;
+            let mut selected = serde_json::Map::new();
+            for &field in schema {
+                let value = object.get(field).ok_or_else(|| <serde_json::Error as serde::ser::Error>::custom(format!("Unknown field: {field}")))?;
+                selected.insert(field.to_string(), value.clone());
+            }
+            serde_json::to_string(&selected)
+        }
+    }
+
+    impl<T> Deserialisable for T where T: serde::Serialize + serde::de::DeserializeOwned {
+        fn deserialise(&mut self, serialised: &str, schema: &[&str]) -> serde_json::Result<()> {
+            let incoming: serde_json::Value = serde_json::from_str(serialised)?;
+            if schema.is_empty() {
+                *self = serde_json::from_value(incoming)?;
+                return Ok(());
+            }
+            let incoming = incoming.as_object().ok_or_else(|| <serde_json::Error as serde::de::Error>::custom("schema selection requires a JSON object"))?;
+            let mut merged = serde_json::to_value(&*self)?;
+            let target = merged.as_object_mut().ok_or_else(|| <serde_json::Error as serde::de::Error>::custom("schema selection requires a JSON object"))?;
+            for &field in schema {
+                let value = incoming.get(field).ok_or_else(|| <serde_json::Error as serde::de::Error>::custom(format!("Missing field: {field}")))?;
+                if !target.contains_key(field) { return Err(<serde_json::Error as serde::de::Error>::custom(format!("Unknown field: {field}"))); }
+                target.insert(field.to_string(), value.clone());
+            }
+            *self = serde_json::from_value(merged)?;
+            Ok(())
+        }
+    }
+
+    impl<T> Checkpointable for T where T: serde::Serialize + serde::de::DeserializeOwned {
+        fn save(&self, path: &str) -> Result<(), CheckpointError> {
+            std::fs::write(path, self.serialise(&[])?)?;
+            Ok(())
+        }
+        fn load(&mut self, path: &str) -> Result<(), CheckpointError> {
+            let data = std::fs::read_to_string(path)?;
+            self.deserialise(&data, &[])?;
+            Ok(())
+        }
+    }
 
     macro_rules! impl_checkpointable {
         ($model:ty, [$($field:ident),* $(,)?]) => {
@@ -98,13 +128,13 @@ pub mod Contracts{
 
             impl Checkpointable for $model {
                 fn save(&self, path: &str) -> Result<(), CheckpointError> {
-                    std::fs::write(path, self.serialise()?)?;
+                    std::fs::write(path, self.serialise(&[$(stringify!($field)),*])?)?;
                     Ok(())
                 }
 
                 fn load(&mut self, path: &str) -> Result<(), CheckpointError> {
                     let data = std::fs::read_to_string(path)?;
-                    self.deserialise(&data)?;
+                    self.deserialise(&data, &[$(stringify!($field)),*])?;
                     Ok(())
                 }
             }

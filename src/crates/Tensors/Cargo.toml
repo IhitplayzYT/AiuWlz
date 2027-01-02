@@ -10,5 +10,6 @@ cuda = ["dep:cudarc"]
 
 [dependencies]
 Utilities = { path = "../Utilities" }
+serde = { version = "1", features = ["derive"] }
 rayon = { version = "1.8", optional = true }
 cudarc = { version = "0.19.10", optional = true, default-features = false, features = [ "std", "driver", "nvrtc", "dynamic-loading", "cuda-version-from-build-system", "fallback-latest"] }

@@ -17,6 +17,29 @@ pub struct Tensor<T: Element> {
     pub layout: Layout,
 }
 
+impl<T> serde::Serialize for Tensor<T> where T: Element + serde::Serialize{
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> where S: serde::Serializer{
+        use serde::ser::SerializeStruct;
+        let data = self.to_vec().map_err(serde::ser::Error::custom)?;
+        let mut state = serializer.serialize_struct("Tensor", 2)?;
+        state.serialize_field("shape", self.shape())?;
+        state.serialize_field("data", &data)?;
+        state.end()
+    }
+}
+
+impl<'de, T> serde::Deserialize<'de> for Tensor<T> where T: Element + serde::Deserialize<'de>{
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error> where D: serde::Deserializer<'de>{
+        #[derive(serde::Deserialize)]
+        struct TensorData<T> {
+            shape: Vec<usize>,
+            data: Vec<T>,
+        }
+        let stored = TensorData::deserialize(deserializer)?;
+        Tensor::from_vec(stored.data, &stored.shape).map_err(serde::de::Error::custom)
+    }
+}
+
 impl<T: Element> Tensor<T> {
     /// Build from own handled and created memeory and layout
     /// Warning! User needs to guarentee valid memory and layout is provided
