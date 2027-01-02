@@ -13,19 +13,65 @@ pub enum ClassifierDecisionFn{
     Custom(fn(&[i64],&[usize]) -> f64),
 }
 
+impl serde::Serialize for ClassifierDecisionFn {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where S: serde::Serializer {
+        match self {
+            Self::Gini => serializer.serialize_str("gini"),
+            Self::Entropy => serializer.serialize_str("entropy"),
+            Self::Custom(_) => Err(serde::ser::Error::custom("custom decision functions cannot be checkpointed")),
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ClassifierDecisionFn {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where D: serde::Deserializer<'de> {
+        match <String as serde::Deserialize>::deserialize(deserializer)?.as_str() {
+            "gini" => Ok(Self::Gini),
+            "entropy" => Ok(Self::Entropy),
+            "custom" => Err(serde::de::Error::custom("custom decision functions cannot be restored from JSON")),
+            other => Err(serde::de::Error::custom(format!("unknown classifier decision function: {other}"))),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum RegressorDecisionFn<T:Float>{
     VarianceSum,
     Custom(fn(&[T],&[usize]) -> f64),
 }
 
+impl<T: Float> serde::Serialize for RegressorDecisionFn<T> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where S: serde::Serializer {
+        match self {
+            Self::VarianceSum => serializer.serialize_str("variance_sum"),
+            Self::Custom(_) => Err(serde::ser::Error::custom("custom decision functions cannot be checkpointed")),
+        }
+    }
+}
+
+impl<'de, T: Float> serde::Deserialize<'de> for RegressorDecisionFn<T> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where D: serde::Deserializer<'de> {
+        match <String as serde::Deserialize>::deserialize(deserializer)?.as_str() {
+            "variance_sum" => Ok(Self::VarianceSum),
+            "custom" => Err(serde::de::Error::custom("custom decision functions cannot be restored from JSON")),
+            other => Err(serde::de::Error::custom(format!("unknown regressor decision function: {other}"))),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Splitter {
     Best,
     Random,
 }
 
 #[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct RegressorTreeConfig <T:Float>{
     pub max_depth: usize,
     pub min_samples_split: usize,
@@ -51,6 +97,7 @@ impl <T:Float> RegressorTreeConfig<T>{
 
 
 #[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ClassifierTreeConfig {
     pub max_depth: usize,
     pub min_samples_split: usize,

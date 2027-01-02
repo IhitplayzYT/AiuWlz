@@ -4,6 +4,7 @@ pub struct Configured;
 pub struct Trained;
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Batch{
     Stochastic,
     MiniBatch(usize),
@@ -11,6 +12,7 @@ pub enum Batch{
 }
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Regularisation{
     L1(f64),
     L2(f64),

@@ -9,6 +9,7 @@ use crate::errors::ModelError::{self};
 // =============================================LOGISTIC CLASSIFIER===============================================  
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct LogisticClassifier<T: Float, S> {
     pub lr: f64,
     pub x: Option<Tensor<T>>,
@@ -17,6 +18,7 @@ pub struct LogisticClassifier<T: Float, S> {
     pub batch_size: usize,
     pub regularise: Option<Regularisation>,
     pub include_bias: bool,
+    #[serde(skip)]
     _state: PhantomData<S>,
 }
 
@@ -153,6 +155,7 @@ impl<T: Float> LogisticClassifier<T, Trained> {
 
 // =============================================PERCEPTRON CLASSIFIER===============================================  
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Perceptron<T: Float, S> {
     pub lr: f64,
     pub x: Option<Tensor<T>>,
@@ -160,6 +163,7 @@ pub struct Perceptron<T: Float, S> {
     pub w: Option<Tensor<T>>,
     pub batch_size: usize,
     pub include_bias: bool,
+    #[serde(skip)]
     _state: PhantomData<S>,
 }
 
@@ -242,6 +246,7 @@ impl<T: Float> Perceptron<T, Trained> {
 // =============================================RIDGE CLASSIFIER===============================================  
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct RidgeClassifier<T: Float, S> {
     pub lr: f64,
     pub x: Option<Tensor<T>>,
@@ -250,6 +255,7 @@ pub struct RidgeClassifier<T: Float, S> {
     pub lambda: f64, 
     pub batch_size: usize,
     pub include_bias: bool,
+    #[serde(skip)]
     _state: PhantomData<S>,
 }
 
@@ -345,6 +351,7 @@ impl<T: Float> RidgeClassifier<T, Trained> {
 // =============================================LASSO CLASSIFIER===============================================  
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct LassoClassifier<T: Float, S> {
     pub lr: f64,
     pub x: Option<Tensor<T>>,
@@ -353,6 +360,7 @@ pub struct LassoClassifier<T: Float, S> {
     pub lambda: f64, 
     pub batch_size: usize,
     pub include_bias: bool,
+    #[serde(skip)]
     _state: PhantomData<S>,
 }
 
@@ -448,6 +456,7 @@ impl<T: Float> LassoClassifier<T, Trained> {
 // =============================================ELASTICNET CLASSIFIER===============================================  
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ElasticNetClassifier<T: Float, S> {
     pub lr: f64,
     pub x: Option<Tensor<T>>,
@@ -457,6 +466,7 @@ pub struct ElasticNetClassifier<T: Float, S> {
     pub l2: f64,
     pub batch_size: usize,
     pub include_bias: bool,
+    #[serde(skip)]
     _state: PhantomData<S>,
 }
 

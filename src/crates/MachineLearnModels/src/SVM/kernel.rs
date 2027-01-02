@@ -2,6 +2,7 @@ use Tensors::{dtype::Float, error::TensorResult, tensor::Tensor};
 
 // SVM kernels
 #[derive(Clone, Debug, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Kernel {
     Linear, // aT * b
     Polynomial { degree: u32, gamma: f64, coef0: f64 }, // (gamma * aT * b + coef0) ^ degree

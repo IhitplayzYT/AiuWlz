@@ -3,15 +3,18 @@ use Tensors::{dtype::Float, tensor::Tensor};
 use super::kernel::Kernel;
 use crate::{SVM::{common::SvmConfig, kernel::valid_kernel}, common::{Configured, Trained}, errors::ModelError};
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SvmClassifier<T: Float, State> {
     x: Option<Tensor<T>>,
     y: Option<Tensor<i64>>,
     config: SvmConfig,
     model: Option<SvmClassifierModel<T>>,
+    #[serde(skip)]
     _state: PhantomData<State>,
 }
 
 #[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SvmClassifierModel<T: Float> {
     support_vectors: Vec<T>,
     n_features: usize,

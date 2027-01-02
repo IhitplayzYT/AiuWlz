@@ -9,6 +9,7 @@ use crate::{
     Trees::{DecisionTreeRegressor, DecisionTreeRegressorModel, RegressorTreeConfig},
 };
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct RandomForest<T: Float, S> {
     n: usize,
     split: Sampling,
@@ -16,6 +17,7 @@ pub struct RandomForest<T: Float, S> {
     y: Option<Tensor<T>>,
     config: RegressorTreeConfig<T>,
     trees: Vec<DecisionTreeRegressorModel<T>>,
+    #[serde(skip)]
     _phantom: PhantomData<S>,
 }
 

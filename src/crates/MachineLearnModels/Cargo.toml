@@ -7,3 +7,5 @@ edition = "2024"
 Dataloader = {path = "../Dataloader"}
 Tensors = { path = "../Tensors"}
 rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+ModelSaveLoad = { path = "../ModelSaveLoad" }

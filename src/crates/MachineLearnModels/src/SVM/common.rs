@@ -1,6 +1,7 @@
 use crate::SVM::Kernel;
 
 #[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SvmConfig {
     pub c: f64,
     pub epsilon: f64,

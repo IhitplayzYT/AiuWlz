@@ -9,6 +9,7 @@ use crate::errors::ModelError::{self};
 // =============================================LINEAR REGRESSOR===============================================  
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct LinearRegressor<T: Float, S> {
     pub lr: f64,
     pub x: Option<Tensor<T>>,
@@ -17,6 +18,7 @@ pub struct LinearRegressor<T: Float, S> {
     pub batch_size: usize,
     pub regularise: Option<Regularisation>,
     pub include_bias: bool,
+    #[serde(skip)]
     _state: PhantomData<S>,
 }
 
@@ -151,6 +153,7 @@ impl<T: Float> LinearRegressor<T, Trained> {
 // =============================================RIDGE REGRESSOR===============================================  
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct RidgeRegressor<T: Float, S> {
     pub lr: f64,
     pub x: Option<Tensor<T>>,
@@ -159,6 +162,7 @@ pub struct RidgeRegressor<T: Float, S> {
     pub lambda: f64, 
     pub batch_size: usize,
     pub include_bias: bool,
+    #[serde(skip)]
     _state: PhantomData<S>,
 }
 
@@ -253,6 +257,7 @@ impl<T: Float> RidgeRegressor<T, Trained> {
 // =============================================LASSO REGRESSOR===============================================  
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct LassoRegressor<T: Float, S> {
     pub lr: f64,
     pub x: Option<Tensor<T>>,
@@ -261,6 +266,7 @@ pub struct LassoRegressor<T: Float, S> {
     pub lambda: f64, 
     pub batch_size: usize,
     pub include_bias: bool,
+    #[serde(skip)]
     _state: PhantomData<S>,
 }
 
@@ -355,6 +361,7 @@ impl<T: Float> LassoRegressor<T, Trained> {
 // =============================================ELASTICNET REGRESSOR===============================================  
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ElasticNetRegressor<T: Float, S> {
     pub lr: f64,
     pub x: Option<Tensor<T>>,
@@ -364,6 +371,7 @@ pub struct ElasticNetRegressor<T: Float, S> {
     pub l2: f64,
     pub batch_size: usize,
     pub include_bias: bool,
+    #[serde(skip)]
     _state: PhantomData<S>,
 }
 
@@ -468,6 +476,7 @@ impl<T: Float> ElasticNetRegressor<T, Trained> {
 
 // =============================================PERCEPTRON REGRESSOR===============================================  
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Perceptron<T: Float, S> {
     pub lr: f64,
     pub x: Option<Tensor<T>>,
@@ -475,6 +484,7 @@ pub struct Perceptron<T: Float, S> {
     pub w: Option<Tensor<T>>,
     pub batch_size: usize,
     pub include_bias: bool,
+    #[serde(skip)]
     _state: PhantomData<S>,
 }
 

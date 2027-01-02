@@ -5,6 +5,7 @@ pub mod Clustering{
     use crate::{common::euclid_dist, errors::ModelError};
 
 #[derive(Debug,Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct KnnConfig{
    pub k: usize,
    pub metric: Metric,
@@ -12,6 +13,7 @@ pub struct KnnConfig{
 }
 
 #[derive(Debug,Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Metric{
     Manhatten,
     Euclidien,
@@ -21,6 +23,7 @@ pub enum Metric{
 }
 
 #[derive(Debug,Clone,Copy)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum InitMethod{
     Starting,
     Ending,
@@ -100,12 +103,14 @@ pub fn pdim<T:Float>(v1: &Vec<T>,v2: &Vec<T>,p:f64) -> T{
 // ============================================== KMEANS ========================================================
 
 #[derive(Debug,Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct KMeans<T: Float>{
     cfg: KMeansConfig<T>,
     centroids: Option<Vec<Vec<T>>>,
 }
 
 #[derive(Debug,Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct KMeansConfig<T: Float>{
     pub k: usize,
     pub max_iter: usize,
@@ -194,6 +199,7 @@ impl<T: Float + std::iter::Sum> KMeans<T> {
 // Then density connection
 
 #[derive(Debug,Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DBSCAN<T: Float> {
     eps: T,
     min: usize,
@@ -201,6 +207,7 @@ pub struct DBSCAN<T: Float> {
 }
 
 #[derive(Debug,Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DBSCANConfig<T: Float> {
     pub eps: T,
     pub min: usize,
@@ -266,14 +273,17 @@ impl<T: Float> DBSCAN<T> {
 
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct HierarchicalClustering<T: Float> {
     n_clusters: usize,
     linkage: Linkage,
     labels: Option<Vec<usize>>,
+    #[serde(skip)]
     _phantom: PhantomData<T>
 }
 
 #[derive(Debug,Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Linkage {
     Single,
     Complete,
@@ -282,9 +292,11 @@ pub enum Linkage {
 }
 
 #[derive(Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct HierarchicalConfig<T: Float> {
     pub n_clusters: usize,
     pub linkage: Linkage,
+    #[serde(skip)]
     _phantom: PhantomData<T>
 }
 
@@ -405,6 +417,7 @@ impl<T: Float> HierarchicalClustering<T> {
 
 // Gaussian Mixture Model
 #[derive(Debug,Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct GaussianMixture<T: Float> {
     n_components: usize,
     max_iter: usize,
@@ -416,6 +429,7 @@ pub struct GaussianMixture<T: Float> {
 }
 
 #[derive(Debug,Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct GMMConfig<T: Float> {
     pub n_components: usize,
     pub max_iter: usize,

@@ -4,6 +4,7 @@ use rand::seq::SliceRandom;
 use crate::{Trees::{RegressorTreeConfig, common::{mean, predict_regr, regressor_decision_fn, validate_predict_x, validate_x, variance_sum}}, errors::ModelError};
 
 #[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum RegrNode<T: Float> {
     Leaf(T),
     Split {
@@ -14,12 +15,14 @@ pub enum RegrNode<T: Float> {
     },
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DecisionTreeRegressor<T: Float> {
     x: Option<Tensor<T>>,
     y: Option<Tensor<T>>,
     config: RegressorTreeConfig<T>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DecisionTreeRegressorModel<T: Float> {
     root: RegrNode<T>,
     n_features: usize,

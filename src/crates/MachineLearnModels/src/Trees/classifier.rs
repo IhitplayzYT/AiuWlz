@@ -4,6 +4,7 @@ use rand::seq::SliceRandom;
 use crate::{Trees::{common::{ ClassifierTreeConfig, classifier_decision_fn, majority, predict_class, validate_predict_x, validate_x}}, errors::ModelError};
 
 #[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum ClassNode<T: Float> {
     Leaf(i64),
     Split {
@@ -14,12 +15,14 @@ pub enum ClassNode<T: Float> {
     },
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DecisionTreeClassifier<T: Float> {
    pub x: Option<Tensor<T>>,
    pub y: Option<Tensor<i64>>,
    pub config: ClassifierTreeConfig,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DecisionTreeClassifierModel<T: Float> {
    pub root: ClassNode<T>,
    pub n_features: usize,

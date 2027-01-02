@@ -3,15 +3,18 @@ use Tensors::{dtype::Float, tensor::Tensor};
 use super::kernel::Kernel;
 use crate::{SVM::{common::SvmConfig, kernel::valid_kernel}, common::{Configured, Trained}, errors::ModelError};
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SvmRegressor<T: Float, State> {
     x: Option<Tensor<T>>,
     y: Option<Tensor<T>>,
     conf: SvmConfig,
     model: Option<SvmRegressorModel<T>>,
+    #[serde(skip)]
     _state: PhantomData<State>,
 }
 
 #[derive(Clone)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SvmRegressorModel<T: Float> {
     supports: Vec<T>,
     n_features: usize,
